@@ -1,6 +1,6 @@
 # ecom-contract-tests
 
-Контрактные тесты на базе OpenAPI-спек (подзадача #32, FR-002): валидация
+Контрактные тесты на базе OpenAPI-спек (подзадача #32, FR-003): валидация
 запрос/ответ для сервисов — каждый ответ сервиса должен соответствовать
 схеме, описанной в спецификации, и конвенции кодов ошибок
 (422 VALIDATION_ERROR, 404 NOT_FOUND).
@@ -31,4 +31,4 @@ Workflow лежит в `ci/` (см. ecom-schema-registry) из-за отсутс
 workflow-скоупа у токена.
 
 ## Ссылки
-- PRD: docs/prd/PRD-032-test-infrastructure.md, FR-002; BDD S-1..S-4.
+- PRD: docs/prd/PRD-032-test-infrastructure.md, FR-003; BDD S-4..S-5.

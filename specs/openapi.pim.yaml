@@ -3,11 +3,42 @@ info:
   title: PIM Service API
   version: 0.1.0
   description: CRUD каталога (товары, категории), статусы товаров
+servers:
+  - url: https://staging.ecom.dev/api/pim
+    description: Staging
+tags:
+  - name: pim
+    description: Управление товарами и категориями каталога
+security:
+  - bearerAuth: []
 paths:
+  /health:
+    get:
+      operationId: health
+      summary: Проверка живости сервиса
+      tags: [pim]
+      security: []
+      x-requirement: [FR-003]
+      x-bdd: [BDD-032#S-4]
+      responses:
+        "200":
+          description: Сервис жив
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    example: ok
   /products:
     get:
       operationId: listProducts
       summary: Список товаров
+      tags: [pim]
+      x-requirement: [FR-003]
+      x-bdd: [BDD-032#S-4, S-5]
       parameters:
         - name: unit_id
           in: query
@@ -32,6 +63,9 @@ paths:
     post:
       operationId: createProduct
       summary: Создать товар
+      tags: [pim]
+      x-requirement: [FR-003]
+      x-bdd: [BDD-032#S-4, S-5]
       requestBody:
         required: true
         content:
@@ -55,6 +89,9 @@ paths:
     get:
       operationId: getProduct
       summary: Товар по id
+      tags: [pim]
+      x-requirement: [FR-003]
+      x-bdd: [BDD-032#S-4, S-5]
       parameters:
         - name: product_id
           in: path
@@ -75,6 +112,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     Product:
       type: object

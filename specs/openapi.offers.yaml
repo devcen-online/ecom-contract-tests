@@ -3,11 +3,42 @@ info:
   title: Offers Service API
   version: 0.1.0
   description: Офферы каталога (товар — несколько офферов от разных unit)
+servers:
+  - url: https://staging.ecom.dev/api/offers
+    description: Staging
+tags:
+  - name: offers
+    description: Управление офферами каталога
+security:
+  - bearerAuth: []
 paths:
+  /health:
+    get:
+      operationId: health
+      summary: Проверка живости сервиса
+      tags: [offers]
+      security: []
+      x-requirement: [FR-003]
+      x-bdd: [BDD-032#S-4]
+      responses:
+        "200":
+          description: Сервис жив
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    example: ok
   /offers:
     get:
       operationId: listOffers
       summary: Список офферов товара
+      tags: [offers]
+      x-requirement: [FR-003]
+      x-bdd: [BDD-032#S-4, S-5]
       parameters:
         - name: product_id
           in: query
@@ -32,6 +63,9 @@ paths:
     post:
       operationId: createOffer
       summary: Создать оффер
+      tags: [offers]
+      x-requirement: [FR-003]
+      x-bdd: [BDD-032#S-4, S-5]
       requestBody:
         required: true
         content:
@@ -55,6 +89,9 @@ paths:
     get:
       operationId: getOffer
       summary: Оффер по id
+      tags: [offers]
+      x-requirement: [FR-003]
+      x-bdd: [BDD-032#S-4, S-5]
       parameters:
         - name: offer_id
           in: path
@@ -75,6 +112,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     Offer:
       type: object
