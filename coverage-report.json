@@ -1,0 +1,14 @@
+[
+  {
+    "service": "offers",
+    "total": 4,
+    "covered": 4,
+    "percent": 100
+  },
+  {
+    "service": "pim",
+    "total": 4,
+    "covered": 4,
+    "percent": 100
+  }
+]

@@ -23,7 +23,8 @@ type Case struct {
 	ExpectValid bool // false — тело ожидаемо невалидно (негативный кейс)
 }
 
-func Run(t *testing.T, specPath string, cases []Case) {
+// Load загружает OpenAPI-спецификацию и валидирует её саму.
+func Load(t *testing.T, specPath string) *openapi3.T {
 	t.Helper()
 	loader := openapi3.NewLoader()
 	doc, err := loader.LoadFromFile(specPath)
@@ -33,6 +34,12 @@ func Run(t *testing.T, specPath string, cases []Case) {
 	if err := doc.Validate(loader.Context); err != nil {
 		t.Fatalf("спецификация %s невалидна: %v", specPath, err)
 	}
+	return doc
+}
+
+func Run(t *testing.T, specPath string, cases []Case) {
+	t.Helper()
+	doc := Load(t, specPath)
 
 	for _, c := range cases {
 		c := c
