@@ -1,0 +1,112 @@
+openapi: 3.0.3
+info:
+  title: PIM Service API
+  version: 0.1.0
+  description: CRUD каталога (товары, категории), статусы товаров
+paths:
+  /products:
+    get:
+      operationId: listProducts
+      summary: Список товаров
+      parameters:
+        - name: unit_id
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Список товаров
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Product"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createProduct
+      summary: Создать товар
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductInput"
+      responses:
+        "201":
+          description: Создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "422":
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /products/{product_id}:
+    get:
+      operationId: getProduct
+      summary: Товар по id
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Товар
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "404":
+          description: Не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  schemas:
+    Product:
+      type: object
+      required: [product_id, unit_id, name, category_id, status]
+      properties:
+        product_id:
+          type: integer
+        unit_id:
+          type: string
+        name:
+          type: string
+        category_id:
+          type: integer
+        status:
+          type: string
+          enum: [draft, active, archived]
+    ProductInput:
+      type: object
+      required: [unit_id, name, category_id]
+      properties:
+        unit_id:
+          type: string
+        name:
+          type: string
+        category_id:
+          type: integer
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: VALIDATION_ERROR
+        message:
+          type: string

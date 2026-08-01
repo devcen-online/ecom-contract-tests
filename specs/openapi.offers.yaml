@@ -1,0 +1,126 @@
+openapi: 3.0.3
+info:
+  title: Offers Service API
+  version: 0.1.0
+  description: Офферы каталога (товар — несколько офферов от разных unit)
+paths:
+  /offers:
+    get:
+      operationId: listOffers
+      summary: Список офферов товара
+      parameters:
+        - name: product_id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Список офферов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Offer"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createOffer
+      summary: Создать оффер
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfferInput"
+      responses:
+        "201":
+          description: Создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Offer"
+        "422":
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /offers/{offer_id}:
+    get:
+      operationId: getOffer
+      summary: Оффер по id
+      parameters:
+        - name: offer_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Оффер
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Offer"
+        "404":
+          description: Не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  schemas:
+    Offer:
+      type: object
+      required: [offer_id, product_id, unit_id, seller_id, price, stock, category_id]
+      properties:
+        offer_id:
+          type: integer
+        product_id:
+          type: integer
+        unit_id:
+          type: string
+        seller_id:
+          type: string
+        name:
+          type: string
+        price:
+          type: integer
+          minimum: 0
+        stock:
+          type: integer
+          minimum: 0
+        category_id:
+          type: integer
+    OfferInput:
+      type: object
+      required: [product_id, unit_id, seller_id, price, category_id]
+      properties:
+        product_id:
+          type: integer
+        unit_id:
+          type: string
+        seller_id:
+          type: string
+        name:
+          type: string
+        price:
+          type: integer
+          minimum: 0
+        category_id:
+          type: integer
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: VALIDATION_ERROR
+        message:
+          type: string
