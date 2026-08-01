@@ -1,0 +1,18 @@
+# Манифест покрытия операций OpenAPI контрактными тестами (FR-007, BDD-032#S-11).
+# Операции в `operations` — те, для которых в contract_test.go есть кейсы.
+# Обновлять при добавлении/удалении тест-кейсов.
+services:
+  - name: pim
+    spec: specs/openapi.pim.yaml
+    operations:
+      - "GET /health"
+      - "GET /products"
+      - "POST /products"
+      - "GET /products/{product_id}"
+  - name: offers
+    spec: specs/openapi.offers.yaml
+    operations:
+      - "GET /health"
+      - "GET /offers"
+      - "POST /offers"
+      - "GET /offers/{offer_id}"
