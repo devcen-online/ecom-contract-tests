@@ -1,8 +1,12 @@
 openapi: 3.0.3
 info:
   title: Offers Service API
-  version: 0.1.0
-  description: Офферы каталога (товар — несколько офферов от разных unit)
+  version: 0.2.0
+  description: >
+    Офферы каталога (товар — несколько офферов от разных unit). Источник правды
+    агрегата offer; события catalog.offer.* публикуются из этого сервиса (ADR-001 PIM).
+    Контракт расширен по PRD-034/BDD-034: PATCH /offers/{id} (смена цены/остатка),
+    обязательность unit_id (UNIT_REQUIRED), IDOR → 404.
 servers:
   - url: https://staging.ecom.dev/api/offers
     description: Staging
@@ -15,11 +19,9 @@ paths:
   /health:
     get:
       operationId: health
-      summary: Проверка живости сервиса
+      summary: Проверка живости сервиса (livelihood, без x-requirement — не бизнес-требование)
       tags: [offers]
       security: []
-      x-requirement: [FR-003]
-      x-bdd: [BDD-032#S-4]
       responses:
         "200":
           description: Сервис жив
@@ -35,25 +37,48 @@ paths:
   /offers:
     get:
       operationId: listOffers
-      summary: Список офферов товара
+      summary: >
+        Список офферов товара (для карточки) с пагинацией
+        (offset/limit — также для backfill поиска, FR-006)
       tags: [offers]
-      x-requirement: [FR-003]
-      x-bdd: [BDD-032#S-4, S-5]
+      x-requirement: [FR-003, FR-006, FR-010]
+      x-bdd: [BDD-034#S-7, S-15, S-25]
       parameters:
         - name: product_id
           in: query
           required: true
           schema:
             type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
       responses:
         "200":
           description: Список офферов
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Offer"
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Offer"
+                  total:
+                    type: integer
         "401":
           description: Не авторизован
           content:
@@ -62,10 +87,10 @@ paths:
                 $ref: "#/components/schemas/Error"
     post:
       operationId: createOffer
-      summary: Создать оффер
+      summary: Создать оффер (обязательны product_id и unit_id)
       tags: [offers]
       x-requirement: [FR-003]
-      x-bdd: [BDD-032#S-4, S-5]
+      x-bdd: [BDD-034#S-7, S-8]
       requestBody:
         required: true
         content:
@@ -79,8 +104,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Offer"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "422":
-          description: Ошибка валидации
+          description: >
+            Ошибка валидации: UNIT_REQUIRED (нет unit_id, BDD-034 S-8),
+            VALIDATION_ERROR, PRICE_GT_ZERO
           content:
             application/json:
               schema:
@@ -88,10 +121,12 @@ paths:
   /offers/{offer_id}:
     get:
       operationId: getOffer
-      summary: Оффер по id
+      summary: >
+        Оффер по id. Доступен только своему unit: чужой unit_id → 404 Not Found
+        (IDOR-защита, NFR-005, BDD-034 S-9)
       tags: [offers]
       x-requirement: [FR-003]
-      x-bdd: [BDD-032#S-4, S-5]
+      x-bdd: [BDD-034#S-7, S-9]
       parameters:
         - name: offer_id
           in: path
@@ -105,8 +140,57 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Offer"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
-          description: Не найден
+          description: Не найден (включая чужой unit — IDOR, S-9)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      operationId: updateOffer
+      summary: Обновить оффер (цена/остаток/модель продажи) — публикует catalog.offer.*
+      tags: [offers]
+      x-requirement: [FR-004]
+      x-bdd: [BDD-034#S-10]
+      parameters:
+        - name: offer_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfferUpdateInput"
+      responses:
+        "200":
+          description: Обновлённый оффер
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Offer"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Не найден (включая чужой unit — IDOR)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Ошибка валидации (PRICE_GT_ZERO, VALIDATION_ERROR)
           content:
             application/json:
               schema:
@@ -120,7 +204,7 @@ components:
   schemas:
     Offer:
       type: object
-      required: [offer_id, product_id, unit_id, seller_id, price, stock, category_id]
+      required: [offer_id, product_id, unit_id, seller_id, price, stock]
       properties:
         offer_id:
           type: integer
@@ -128,41 +212,83 @@ components:
           type: integer
         unit_id:
           type: string
+          format: uuid
+          description: Владелец оффера; обязателен (FR-003)
         seller_id:
           type: string
+          description: Публичный id продавца (этап 2 — совпадает с unit_id)
         name:
           type: string
-        price:
+          description: Денормализованное имя товара (display)
+        category_id:
           type: integer
-          minimum: 0
+          description: Денормализованная категория (display)
+        price:
+          type: number
+          format: double
+          multipleOf: 0.01
+          minimum: 0.01
+          description: Цена в рублях с копейками
         stock:
           type: integer
           minimum: 0
-        category_id:
-          type: integer
+        selling_mode:
+          type: string
+          enum: [fbs, fbo]
+          default: fbs
     OfferInput:
       type: object
-      required: [product_id, unit_id, seller_id, price, category_id]
+      required: [product_id, unit_id, price]
       properties:
         product_id:
           type: integer
         unit_id:
           type: string
+          format: uuid
+          description: Обязателен — оффер без unit_id → 422 UNIT_REQUIRED (BDD-034 S-8)
         seller_id:
           type: string
+          description: Опционально; по умолчанию = unit_id
         name:
           type: string
-        price:
-          type: integer
-          minimum: 0
+          description: Денормализованное имя (display)
         category_id:
           type: integer
+        price:
+          type: number
+          format: double
+          multipleOf: 0.01
+          minimum: 0.01
+        stock:
+          type: integer
+          minimum: 0
+          default: 0
+        selling_mode:
+          type: string
+          enum: [fbs, fbo]
+          default: fbs
+    OfferUpdateInput:
+      type: object
+      description: Частичное обновление; изменение цены публикует catalog.offer.price_changed.v1
+      properties:
+        price:
+          type: number
+          format: double
+          multipleOf: 0.01
+          minimum: 0.01
+        stock:
+          type: integer
+          minimum: 0
+        selling_mode:
+          type: string
+          enum: [fbs, fbo]
     Error:
       type: object
       required: [code, message]
       properties:
         code:
           type: string
-          example: VALIDATION_ERROR
+          description: "Коды этапа 2: UNIT_REQUIRED, VALIDATION_ERROR, PRICE_GT_ZERO, NOT_FOUND"
+          example: UNIT_REQUIRED
         message:
           type: string

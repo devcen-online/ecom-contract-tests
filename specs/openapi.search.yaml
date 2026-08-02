@@ -1,0 +1,337 @@
+openapi: 3.0.3
+info:
+  title: Search Service API
+  version: 0.1.0
+  description: >
+    Поиск по каталогу на Manticore (read model). Query compiler транслирует
+    публичные фильтры/сортировки/facets в запросы Manticore (FR-007);
+    admin-эндпоинты: backfill (FR-006) и zero-downtime reindex (FR-011).
+    Неизвестное поле фильтра → 422 UNKNOWN_FILTER (BDD-034 S-20).
+servers:
+  - url: https://staging.ecom.dev/api/search
+    description: Staging
+tags:
+  - name: search
+    description: Поисковая выдача
+  - name: search-admin
+    description: Администрирование индекса (backfill, reindex)
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      operationId: health
+      summary: Проверка живости сервиса (livelihood, без x-requirement — не бизнес-требование)
+      tags: [search]
+      security: []
+      responses:
+        "200":
+          description: Сервис жив
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    example: ok
+  /search:
+    get:
+      operationId: search
+      summary: >
+        Поиск офферов: полнотекстовый запрос q (русский stemming/stopwords, FR-008),
+        фильтры category_ids (MVA), unit_id, price_min/price_max, in_stock;
+        сортировка relevance/price_asc/price_desc (FR-007); фасеты по категориям
+      tags: [search]
+      x-requirement: [FR-007, FR-008, FR-009, FR-010, FR-012]
+      x-bdd: [BDD-034#S-10, S-18, S-19, S-20, S-21, S-22, S-23, S-24, S-26, S-27, S-32]
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Полнотекстовый запрос; пустой — весь каталог с пагинацией
+          schema:
+            type: string
+        - name: category_ids
+          in: query
+          required: false
+          description: MVA-фильтр по категориям (AND по всем переданным значениям)
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              type: integer
+        - name: unit_id
+          in: query
+          required: false
+          description: Фильтр по продавцу (BDD-034 S-26, S-27)
+          schema:
+            type: string
+            format: uuid
+        - name: price_min
+          in: query
+          required: false
+          description: Минимальная цена, руб
+          schema:
+            type: number
+            format: double
+            minimum: 0
+        - name: price_max
+          in: query
+          required: false
+          description: Максимальная цена, руб
+          schema:
+            type: number
+            format: double
+            minimum: 0
+        - name: in_stock
+          in: query
+          required: false
+          description: Только офферы с остатком > 0
+          schema:
+            type: boolean
+            default: false
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [relevance, price_asc, price_desc]
+            default: relevance
+        - name: with_facets
+          in: query
+          required: false
+          description: Возвращать фасеты по категориям
+          schema:
+            type: boolean
+            default: false
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        "200":
+          description: Выдача
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResponse"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: >
+            Неизвестное поле фильтра → UNKNOWN_FILTER (S-20); невалидные параметры → VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /search/admin/backfill:
+    post:
+      operationId: backfill
+      summary: >
+        Backfill: полная синхронизация офферов из ecom-offers в Manticore.
+        Идемпотентен (replace по doc_id = offer_id). Для reindex заполняет
+        building-таблицу; для активной таблицы — восстановление проекции
+      tags: [search-admin]
+      x-requirement: [FR-006]
+      x-bdd: [BDD-034#S-15, S-16, S-17]
+      responses:
+        "200":
+          description: Backfill завершён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackfillResult"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Backfill уже выполняется
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /search/admin/reindex:
+    post:
+      operationId: reindex
+      summary: >
+        Zero-downtime reindex: новая RT-таблица по текущей схеме документа →
+        backfill → валидация → atomic switch (FR-011). Старый индекс обслуживает
+        запросы до switch. При сбое backfill таблица → failed, switch не выполняется
+      tags: [search-admin]
+      x-requirement: [FR-011]
+      x-bdd: [BDD-034#S-28, S-29, S-30]
+      responses:
+        "202":
+          description: Reindex начат (building)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IndexStatus"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Reindex/backfill уже выполняется
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /search/admin/index:
+    get:
+      operationId: indexStatus
+      summary: Статус активного индекса (schema hash, doc_count) — для проверки backfill/reindex
+      tags: [search-admin]
+      x-requirement: [FR-006, FR-011]
+      x-bdd: [BDD-034#S-15, S-16, S-17, S-28, S-29, S-30]
+      responses:
+        "200":
+          description: Статус активного индекса
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IndexStatus"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    SearchResponse:
+      type: object
+      required: [total, offset, limit, items]
+      properties:
+        total:
+          type: integer
+          description: Всего документов под фильтрами (без пагинации)
+        offset:
+          type: integer
+        limit:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchItem"
+        facets:
+          type: object
+          required: [categories]
+          properties:
+            categories:
+              type: array
+              items:
+                $ref: "#/components/schemas/CategoryFacet"
+    SearchItem:
+      type: object
+      description: "Документ выдачи = оффер (денормализованный: товар + продавец)"
+      required: [offer_id, product_id, unit_id, seller_id, name, price, stock]
+      properties:
+        offer_id:
+          type: integer
+        product_id:
+          type: integer
+        unit_id:
+          type: string
+          format: uuid
+        seller_id:
+          type: string
+        seller_name:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        price:
+          type: number
+          format: double
+          multipleOf: 0.01
+          minimum: 0.01
+        stock:
+          type: integer
+        category_ids:
+          type: array
+          items:
+            type: integer
+        images:
+          type: array
+          items:
+            type: string
+    CategoryFacet:
+      type: object
+      required: [category_id, name, count]
+      properties:
+        category_id:
+          type: integer
+        name:
+          type: string
+        count:
+          type: integer
+    BackfillResult:
+      type: object
+      required: [schema_hash, indexed, total, status]
+      properties:
+        schema_hash:
+          type: string
+        indexed:
+          type: integer
+          description: Проиндексировано документов
+        total:
+          type: integer
+          description: Всего активных офферов в ecom-offers
+        status:
+          type: string
+          enum: [complete, failed]
+    IndexStatus:
+      type: object
+      required: [schema_hash, status, doc_count]
+      properties:
+        schema_hash:
+          type: string
+        status:
+          type: string
+          enum: [building, active, failed]
+        doc_count:
+          type: integer
+        switched_at:
+          type: string
+          format: date-time
+          nullable: true
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: "Коды этапа 2: UNKNOWN_FILTER, VALIDATION_ERROR, NOT_FOUND"
+          example: UNKNOWN_FILTER
+        message:
+          type: string

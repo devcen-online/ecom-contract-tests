@@ -88,6 +88,10 @@ func findOperation(doc *openapi3.T, method, path string) *openapi3.Operation {
 		return p.Get
 	case "POST":
 		return p.Post
+	case "PATCH":
+		return p.Patch
+	case "DELETE":
+		return p.Delete
 	}
 	return nil
 }

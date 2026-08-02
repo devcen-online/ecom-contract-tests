@@ -1,25 +1,28 @@
 openapi: 3.0.3
 info:
   title: PIM Service API
-  version: 0.1.0
-  description: CRUD каталога (товары, категории), статусы товаров
+  version: 0.2.0
+  description: >
+    CRUD каталога (товары, категории, статусы товаров, units/sellers) + карточка
+    товара с агрегированными офферами разных продавцов (multi-seller, FR-010).
+    Контракт расширен по PRD-034/BDD-034 (см. «миграция клиентов» в ревью контракта).
 servers:
   - url: https://staging.ecom.dev/api/pim
     description: Staging
 tags:
   - name: pim
     description: Управление товарами и категориями каталога
+  - name: units
+    description: Продавцы/тенанты (единицы изоляции данных)
 security:
   - bearerAuth: []
 paths:
   /health:
     get:
       operationId: health
-      summary: Проверка живости сервиса
+      summary: Проверка живости сервиса (livelihood, без x-requirement — не бизнес-требование)
       tags: [pim]
       security: []
-      x-requirement: [FR-003]
-      x-bdd: [BDD-032#S-4]
       responses:
         "200":
           description: Сервис жив
@@ -35,16 +38,17 @@ paths:
   /products:
     get:
       operationId: listProducts
-      summary: Список товаров
+      summary: Список товаров unit
       tags: [pim]
-      x-requirement: [FR-003]
-      x-bdd: [BDD-032#S-4, S-5]
+      x-requirement: [FR-001]
+      x-bdd: [BDD-034#S-1]
       parameters:
         - name: unit_id
           in: query
           required: true
           schema:
             type: string
+            format: uuid
       responses:
         "200":
           description: Список товаров
@@ -64,8 +68,8 @@ paths:
       operationId: createProduct
       summary: Создать товар
       tags: [pim]
-      x-requirement: [FR-003]
-      x-bdd: [BDD-032#S-4, S-5]
+      x-requirement: [FR-001]
+      x-bdd: [BDD-034#S-1, S-2, S-3]
       requestBody:
         required: true
         content:
@@ -79,8 +83,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Product"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "422":
-          description: Ошибка валидации
+          description: >
+            Ошибка валидации: VALIDATION_ERROR (нет name), PRICE_GT_ZERO (цена 0/отрицательная),
+            PRICE_TOO_LARGE (цена > 100 000 000 руб)
           content:
             application/json:
               schema:
@@ -88,10 +100,12 @@ paths:
   /products/{product_id}:
     get:
       operationId: getProduct
-      summary: Товар по id
+      summary: >
+        Карточка товара по id: товар + агрегированные офферы разных unit
+        (multi-seller, FR-010). Офферы — из проекции offer_cards (ADR-001 PIM)
       tags: [pim]
-      x-requirement: [FR-003]
-      x-bdd: [BDD-032#S-4, S-5]
+      x-requirement: [FR-001, FR-003, FR-010]
+      x-bdd: [BDD-034#S-1, S-25]
       parameters:
         - name: product_id
           in: path
@@ -100,13 +114,168 @@ paths:
             type: integer
       responses:
         "200":
-          description: Товар
+          description: Карточка товара (включает offers[])
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Product"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Не найден (или удалён soft-delete)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      operationId: updateProduct
+      summary: Обновить товар (частичное обновление полей)
+      tags: [pim]
+      x-requirement: [FR-001, FR-004]
+      x-bdd: [BDD-034#S-1, S-10]
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductUpdateInput"
+      responses:
+        "200":
+          description: Обновлённый товар
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: Не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Ошибка валидации (PRICE_GT_ZERO, PRICE_TOO_LARGE, VALIDATION_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteProduct
+      summary: Удалить товар (soft-delete; после удаления GET → 404)
+      tags: [pim]
+      x-requirement: [FR-001]
+      x-bdd: [BDD-034#S-1]
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Удалён
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /units/{unit_id}:
+    get:
+      operationId: getUnit
+      summary: Продавец (unit) по id
+      tags: [units]
+      x-requirement: [FR-002]
+      x-bdd: [BDD-034#S-4, S-6]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Продавец
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Unit"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /units/{unit_id}/status:
+    patch:
+      operationId: patchUnitStatus
+      summary: >
+        Сменить статус unit. Разрешённые переходы: pending→active, active→suspended,
+        suspended→active, active→closed (BDD-034 S-6); остальные — 409
+      tags: [units]
+      x-requirement: [FR-002]
+      x-bdd: [BDD-034#S-4, S-5, S-6]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [pending, active, suspended, closed]
+      responses:
+        "200":
+          description: Статус изменён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Unit"
+        "401":
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Запрещённый переход (code INVALID_STATUS_TRANSITION)
           content:
             application/json:
               schema:
@@ -120,35 +289,158 @@ components:
   schemas:
     Product:
       type: object
-      required: [product_id, unit_id, name, category_id, status]
+      required: [product_id, unit_id, name, status]
       properties:
         product_id:
           type: integer
         unit_id:
           type: string
+          format: uuid
+        sku:
+          type: string
         name:
           type: string
-        category_id:
+        description:
+          type: string
+        price:
+          type: number
+          format: double
+          multipleOf: 0.01
+          minimum: 0.01
+          maximum: 100000000
+          description: Справочная цена в рублях (копейки); границы BDD-034 S-3
+        category_ids:
+          type: array
+          items:
+            type: integer
+        brand_id:
           type: integer
+        attributes:
+          type: object
+          additionalProperties: true
+        images:
+          type: array
+          items:
+            type: string
         status:
           type: string
           enum: [draft, active, archived]
+        moderation_status:
+          type: string
+          enum: [draft, pending, approved, rejected]
+        offers:
+          type: array
+          description: Агрегированные офферы разных unit (FR-010); пусто у непубличной карточки
+          items:
+            $ref: "#/components/schemas/OfferCard"
+    OfferCard:
+      type: object
+      required: [offer_id, unit_id, seller_id, price, stock]
+      properties:
+        offer_id:
+          type: integer
+        unit_id:
+          type: string
+          format: uuid
+        seller_id:
+          type: string
+          description: Публичный id продавца (этап 2 — совпадает с unit_id)
+        price:
+          type: number
+          format: double
+          multipleOf: 0.01
+          minimum: 0.01
+        stock:
+          type: integer
+          minimum: 0
+        selling_mode:
+          type: string
+          enum: [fbs, fbo]
     ProductInput:
       type: object
-      required: [unit_id, name, category_id]
+      required: [unit_id, name]
       properties:
         unit_id:
           type: string
+          format: uuid
         name:
           type: string
-        category_id:
+          description: Обязателен (422 VALIDATION_ERROR, BDD-034 S-2)
+        sku:
+          type: string
+        description:
+          type: string
+        price:
+          type: number
+          format: double
+          multipleOf: 0.01
+          minimum: 0.01
+          maximum: 100000000
+        category_ids:
+          type: array
+          items:
+            type: integer
+        brand_id:
           type: integer
+        attributes:
+          type: object
+          additionalProperties: true
+        images:
+          type: array
+          items:
+            type: string
+    ProductUpdateInput:
+      type: object
+      description: |
+        Частичное обновление; валидация как у ProductInput (price: PRICE_GT_ZERO / PRICE_TOO_LARGE)
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        price:
+          type: number
+          format: double
+          multipleOf: 0.01
+          minimum: 0.01
+          maximum: 100000000
+        category_ids:
+          type: array
+          items:
+            type: integer
+        brand_id:
+          type: integer
+        attributes:
+          type: object
+          additionalProperties: true
+        images:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [draft, active, archived]
+    Unit:
+      type: object
+      required: [unit_id, name, status]
+      properties:
+        unit_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          type: string
+          enum: [pending, active, suspended, closed]
     Error:
       type: object
       required: [code, message]
       properties:
         code:
           type: string
+          description: >
+            Коды этапа 2: VALIDATION_ERROR, PRICE_GT_ZERO, PRICE_TOO_LARGE,
+            INVALID_STATUS_TRANSITION, NOT_FOUND
           example: VALIDATION_ERROR
         message:
           type: string
